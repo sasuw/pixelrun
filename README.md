@@ -27,6 +27,7 @@ Du hast Spaß.
 - **HUD**: zeigt Score, Highscore, Guthaben und Schwert-Status.
 - **Highscore**: bleibt im Browser gespeichert, auch nach dem Neuladen der Seite.
 - **Doppelsprung**:wird nach Kauf mit Leertaste ausgelöst.
+- **Sound-Button**: oben rechts im Spielfeld zum Einstellen der Lautstärke und Stummschalten (auch per `M` und `+`/`-`).
 
 ## Steuerung
 
@@ -36,6 +37,9 @@ Du hast Spaß.
 - `S`: Shop öffnen oder schließen
 - `Enter`: Feuerschwert im Shop kaufen
 - `F`: Feuerball schießen
+- `M`: Ton stumm oder wieder laut schalten
+- `+` / `-`: Lautstärke erhöhen oder verringern
+- `Sound-Button` (oben rechts): Lautstärke-Regler und Mute-Schalter öffnen
 
 ### Auf dem Handy oder Tablet
 

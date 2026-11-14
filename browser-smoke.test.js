@@ -276,6 +276,108 @@ async function pixelProbe() {
         return Number.isInteger(cameraX);
     })();
 
+    // Sound-Button: open panel from menu, change volume, mute/unmute, persist in localStorage.
+    gameState = "menu";
+    soundMenuOpen = false;
+    updateSoundState(createSoundState());
+    try {
+        localStorage.removeItem(soundStorageKey);
+    } catch {
+        // Ignore storage errors if unavailable.
+    }
+
+    const canvasPointToClient = (pt) => {
+        const rect = canvas.getBoundingClientRect();
+        return {
+            clientX: rect.left + pt.x * (rect.width / canvas.width),
+            clientY: rect.top + pt.y * (rect.height / canvas.height)
+        };
+    };
+    const clickCanvasAt = (pt) => {
+        const coords = canvasPointToClient(pt);
+        canvas.dispatchEvent(new PointerEvent("pointerup", {
+            bubbles: true,
+            cancelable: true,
+            ...coords
+        }));
+    };
+    const rectCenter = (rect) => ({ x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 });
+
+    const beforeMenuOpenFrame = frame();
+    clickCanvasAt(rectCenter(soundButtonRect));
+    const afterMenuOpenFrame = frame();
+    const openedFromMenu = {
+        gameState,
+        soundMenuOpen,
+        panelPixelsChanged: changedPixels(beforeMenuOpenFrame, afterMenuOpenFrame).length
+    };
+
+    clickCanvasAt(rectCenter(soundVolumeDownRect));
+    const afterVolumeDown = {
+        volume: soundState.volume,
+        muted: soundState.muted,
+        jumpVolume: jumpSound.volume,
+        coinVolume: coinSound.volume,
+        musicVolume: bgMusic.volume
+    };
+
+    clickCanvasAt({
+        x: soundVolumeBarRect.x + soundVolumeBarRect.w * 0.5,
+        y: soundVolumeBarRect.y + soundVolumeBarRect.h / 2
+    });
+    const afterBarClick = {
+        volume: soundState.volume,
+        muted: soundState.muted,
+        jumpVolume: jumpSound.volume,
+        coinVolume: coinSound.volume,
+        musicVolume: bgMusic.volume
+    };
+
+    clickCanvasAt(rectCenter(soundMuteButtonRect));
+    const afterMuteButton = {
+        volume: soundState.volume,
+        muted: soundState.muted,
+        jumpMuted: jumpSound.muted,
+        coinMuted: coinSound.muted,
+        musicMuted: bgMusic.muted
+    };
+
+    document.dispatchEvent(new KeyboardEvent("keydown", {
+        code: "KeyM",
+        key: "m",
+        bubbles: true,
+        cancelable: true
+    }));
+    const afterKeyMUnmute = {
+        gameState,
+        volume: soundState.volume,
+        muted: soundState.muted,
+        jumpMuted: jumpSound.muted,
+        coinMuted: coinSound.muted,
+        musicMuted: bgMusic.muted,
+        jumpVolume: jumpSound.volume,
+        coinVolume: coinSound.volume,
+        musicVolume: bgMusic.volume
+    };
+
+    let storedSoundRaw = null;
+    try {
+        storedSoundRaw = localStorage.getItem(soundStorageKey);
+    } catch {
+        storedSoundRaw = null;
+    }
+
+    soundMenuOpen = false;
+    updateSoundState(createSoundState());
+    result.soundControl = {
+        openedFromMenu,
+        afterVolumeDown,
+        afterBarClick,
+        afterMuteButton,
+        afterKeyMUnmute,
+        storedSound: storedSoundRaw ? JSON.parse(storedSoundRaw) : null
+    };
+
     gameState = "menu";
     document.documentElement.setAttribute("data-probe", btoa(JSON.stringify(result)));
 }
@@ -360,5 +462,44 @@ for (const [logicName, withExternalLogic] of [["game-logic.js", true], ["the fal
         assert.ok(result.generated.count > 1);
         assert.equal(result.generated.fractionalPlatforms, 0);
         assert.equal(result.cameraIsWholePixel, true);
+
+        const sound = result.soundControl;
+        assert.equal(sound.openedFromMenu.gameState, "menu");
+        assert.equal(sound.openedFromMenu.soundMenuOpen, true);
+        assert.ok(sound.openedFromMenu.panelPixelsChanged > 0);
+
+        assert.equal(sound.afterVolumeDown.volume, 0.9);
+        assert.equal(sound.afterVolumeDown.muted, false);
+        assert.ok(Math.abs(sound.afterVolumeDown.jumpVolume - 0.135) < 1e-6);
+        assert.ok(Math.abs(sound.afterVolumeDown.coinVolume - 0.135) < 1e-6);
+        assert.ok(Math.abs(sound.afterVolumeDown.musicVolume - 0.1125) < 1e-6);
+
+        assert.equal(sound.afterBarClick.volume, 0.5);
+        assert.equal(sound.afterBarClick.muted, false);
+        assert.ok(Math.abs(sound.afterBarClick.jumpVolume - 0.075) < 1e-6);
+        assert.ok(Math.abs(sound.afterBarClick.coinVolume - 0.075) < 1e-6);
+        assert.ok(Math.abs(sound.afterBarClick.musicVolume - 0.0625) < 1e-6);
+
+        assert.equal(sound.afterMuteButton.volume, 0.5);
+        assert.equal(sound.afterMuteButton.muted, true);
+        assert.equal(sound.afterMuteButton.jumpMuted, true);
+        assert.equal(sound.afterMuteButton.coinMuted, true);
+        assert.equal(sound.afterMuteButton.musicMuted, true);
+
+        assert.equal(sound.afterKeyMUnmute.gameState, "menu");
+        assert.equal(sound.afterKeyMUnmute.volume, 0.5);
+        assert.equal(sound.afterKeyMUnmute.muted, false);
+        assert.equal(sound.afterKeyMUnmute.jumpMuted, false);
+        assert.equal(sound.afterKeyMUnmute.coinMuted, false);
+        assert.equal(sound.afterKeyMUnmute.musicMuted, false);
+        assert.ok(Math.abs(sound.afterKeyMUnmute.jumpVolume - 0.075) < 1e-6);
+        assert.ok(Math.abs(sound.afterKeyMUnmute.coinVolume - 0.075) < 1e-6);
+        assert.ok(Math.abs(sound.afterKeyMUnmute.musicVolume - 0.0625) < 1e-6);
+
+        assert.deepEqual(sound.storedSound, {
+            volume: 0.5,
+            muted: false,
+            lastNonZeroVolume: 0.5
+        });
     });
 }

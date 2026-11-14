@@ -299,14 +299,109 @@ function createFallbackGameLogic() {
         return nextEnemy;
     }
 
+    function clampSoundVolume(volume) {
+        if (!Number.isFinite(volume)) {
+            return 1;
+        }
+        return Math.round(Math.min(1, Math.max(0, volume)) * 100) / 100;
+    }
+
+    function createSoundState(saved) {
+        const volume = saved && saved.volume !== undefined
+            ? clampSoundVolume(Number(saved.volume))
+            : 1;
+        const muted = saved && typeof saved.muted === "boolean"
+            ? saved.muted
+            : volume === 0;
+        const savedLast = saved && saved.lastNonZeroVolume !== undefined
+            ? clampSoundVolume(Number(saved.lastNonZeroVolume))
+            : 0;
+        const lastNonZeroVolume = volume > 0
+            ? volume
+            : (savedLast > 0 ? savedLast : 1);
+
+        return { volume, muted, lastNonZeroVolume };
+    }
+
+    function setSoundVolume(state, nextVolume) {
+        const current = createSoundState(state);
+        const volume = clampSoundVolume(nextVolume);
+
+        if (volume === 0) {
+            return {
+                volume: 0,
+                muted: true,
+                lastNonZeroVolume: current.volume > 0 ? current.volume : current.lastNonZeroVolume
+            };
+        }
+
+        return {
+            volume,
+            muted: false,
+            lastNonZeroVolume: volume
+        };
+    }
+
+    function stepSoundVolume(state, delta) {
+        const current = createSoundState(state);
+        const base = current.muted && current.volume === 0 ? 0 : current.volume;
+        return setSoundVolume(current, base + delta);
+    }
+
+    function toggleSoundMute(state) {
+        const current = createSoundState(state);
+        if (current.muted || current.volume === 0) {
+            const restoredVolume = current.volume > 0
+                ? current.volume
+                : (current.lastNonZeroVolume > 0 ? current.lastNonZeroVolume : 1);
+            return {
+                volume: restoredVolume,
+                muted: false,
+                lastNonZeroVolume: restoredVolume
+            };
+        }
+
+        return {
+            volume: current.volume,
+            muted: true,
+            lastNonZeroVolume: current.volume
+        };
+    }
+
+    function getEffectiveAudioVolumes(state, baseVolumes) {
+        const current = createSoundState(state);
+        const defaults = {
+            jump: 0.15,
+            coin: 0.15,
+            music: 0.125,
+            ...(baseVolumes || {})
+        };
+        const muted = current.muted || current.volume === 0;
+        const multiplier = muted ? 0 : current.volume;
+
+        return {
+            muted,
+            multiplier,
+            jump: Number((defaults.jump * multiplier).toFixed(4)),
+            coin: Number((defaults.coin * multiplier).toFixed(4)),
+            music: Number((defaults.music * multiplier).toFixed(4))
+        };
+    }
+
     return {
+        clampSoundVolume,
         createStarterPlatform,
         createEnemyForPlatform,
+        createSoundState,
         createSolidMask,
         createSpriteMask,
+        getEffectiveAudioVolumes,
         maskFeetOverPlatform,
         masksOverlap,
         rectsOverlap,
+        setSoundVolume,
+        stepSoundVolume,
+        toggleSoundMute,
         updateEnemyPatrol
     };
 }
@@ -315,13 +410,19 @@ const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 const activeGameLogic = globalThis.GameLogic || createFallbackGameLogic();
 const {
+    clampSoundVolume,
     createEnemyForPlatform,
+    createSoundState,
     createSolidMask,
     createSpriteMask,
     createStarterPlatform,
+    getEffectiveAudioVolumes,
     maskFeetOverPlatform,
     masksOverlap,
     rectsOverlap,
+    setSoundVolume,
+    stepSoundVolume,
+    toggleSoundMute,
     updateEnemyPatrol
 } = activeGameLogic;
 
@@ -337,6 +438,8 @@ const shopCost = 20;
 const doubleJumpCost = 10;
 const highScoreStorageKey = "pixelrun.highScore";
 const skinStorageKey = "pixelrun.skins";
+const soundStorageKey = "pixelrun.sound";
+const baseAudioVolumes = { jump: 0.15, coin: 0.15, music: 0.125 };
 const skinCatalog = [
     { id: "ninja", name: "Classic Ninja", color: "#00c853", price: 0, accent: "#161616" },
     { id: "ember", name: "Ember Ninja", color: "#ff7043", price: 25, accent: "#351b15" },
@@ -380,13 +483,15 @@ function resumeAudio() {
     if (document.visibilityState === "visible" &&
         document.hasFocus() &&
         gameState === "playing" &&
-        !isPaused) {
+        !isPaused &&
+        isSoundAudible()) {
         bgMusic.play().catch(() => {});
     }
 }
 
 document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
+        draggingSoundVolume = false;
         pauseAllAudio();
         clearKeys();
     } else {
@@ -395,6 +500,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 window.addEventListener("blur", () => {
+    draggingSoundVolume = false;
     pauseAllAudio();
     clearKeys();
 });
@@ -497,6 +603,9 @@ const touchQuery = window.matchMedia ? window.matchMedia("(any-pointer: coarse)"
 
 let gameState = "menu";
 let isPaused = false;
+let soundState = loadSoundState();
+let soundMenuOpen = false;
+let draggingSoundVolume = false;
 let player = null;
 let cameraX = 0;
 let score = 0;
@@ -558,8 +667,69 @@ function updateHighScore() {
     }
 }
 
+function loadSoundState() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(soundStorageKey) || "null");
+        if (saved && typeof saved === "object") {
+            return createSoundState(saved);
+        }
+    } catch {
+        // Sound settings remain in memory if storage is unavailable.
+    }
+    return createSoundState();
+}
+
+function saveSoundState() {
+    try {
+        localStorage.setItem(soundStorageKey, JSON.stringify(soundState));
+    } catch {
+        // Keep the sound settings in memory only.
+    }
+}
+
+function isSoundAudible() {
+    return !soundState.muted && soundState.volume > 0;
+}
+
+function applySoundSettings() {
+    const effective = getEffectiveAudioVolumes(soundState, baseAudioVolumes);
+    jumpSound.volume = effective.jump;
+    coinSound.volume = effective.coin;
+    bgMusic.volume = effective.music;
+    jumpSound.muted = effective.muted;
+    coinSound.muted = effective.muted;
+    bgMusic.muted = effective.muted;
+
+    if (effective.muted) {
+        pauseAllAudio();
+    } else {
+        resumeAudio();
+    }
+}
+
+function updateSoundState(nextState) {
+    soundState = nextState;
+    saveSoundState();
+    applySoundSettings();
+}
+
+function toggleMute() {
+    updateSoundState(toggleSoundMute(soundState));
+}
+
+function changeSoundVolume(delta) {
+    updateSoundState(stepSoundVolume(soundState, delta));
+}
+
+function setSoundVolumeFromRatio(ratio) {
+    updateSoundState(setSoundVolume(soundState, ratio));
+}
+
+applySoundSettings();
+
 function safePlay(audio) {
-    if (document.visibilityState !== "visible" ||
+    if (!isSoundAudible() ||
+        document.visibilityState !== "visible" ||
         !document.hasFocus()) {
         return;
     }
@@ -618,13 +788,18 @@ function startGame() {
     resetRun();
     gameState = "playing";
     isPaused = false;
-    bgMusic.play().catch(() => {});
+    soundMenuOpen = false;
+    draggingSoundVolume = false;
+    if (isSoundAudible()) {
+        bgMusic.play().catch(() => {});
+    }
 }
 
 function endRun() {
     updateHighScore();
     gameState = "gameover";
     isPaused = false;
+    draggingSoundVolume = false;
     pauseAllAudio();
     shopOpen = false;
     clearKeys();
@@ -1267,8 +1442,88 @@ function drawHud() {
     ctx.restore();
 }
 
-// Der Pause-Button wird direkt im Spielfeld gezeichnet.
+// Der Pause-Button und der Sound-Button werden direkt im Spielfeld gezeichnet.
 const pauseButtonRect = { x: canvas.width - 112, y: 8, w: 102, h: 27 };
+const soundButtonRect = { x: canvas.width - 222, y: 8, w: 102, h: 27 };
+const soundPanelRect = { x: canvas.width - 222, y: 40, w: 212, h: 86 };
+const soundVolumeDownRect = { x: soundPanelRect.x + 10, y: soundPanelRect.y + 24, w: 28, h: 24 };
+const soundVolumeBarRect = { x: soundPanelRect.x + 44, y: soundPanelRect.y + 28, w: 124, h: 16 };
+const soundVolumeUpRect = { x: soundPanelRect.x + 174, y: soundPanelRect.y + 24, w: 28, h: 24 };
+const soundMuteButtonRect = { x: soundPanelRect.x + 10, y: soundPanelRect.y + 54, w: 192, h: 24 };
+
+function drawSoundControl() {
+    const audible = isSoundAudible();
+    const volumePercent = Math.round(soundState.volume * 100);
+    const displayVolume = audible ? soundState.volume : 0;
+
+    ctx.save();
+    ctx.fillStyle = soundMenuOpen ? "#176b45" : (!audible ? "#5a1e2d" : "#0d1b2a");
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(soundButtonRect.x, soundButtonRect.y, soundButtonRect.w, soundButtonRect.h, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 11px monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(
+        !audible ? "🔇 MUTE" : `🔊 ${volumePercent}%`,
+        soundButtonRect.x + soundButtonRect.w / 2,
+        soundButtonRect.y + soundButtonRect.h / 2
+    );
+
+    if (soundMenuOpen) {
+        ctx.fillStyle = "rgba(8, 15, 30, 0.96)";
+        ctx.strokeStyle = "#8be9fd";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(soundPanelRect.x, soundPanelRect.y, soundPanelRect.w, soundPanelRect.h, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 11px monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(
+            `LAUTSTÄRKE: ${!audible ? "MUTE" : `${volumePercent}%`}`,
+            soundPanelRect.x + soundPanelRect.w / 2,
+            soundPanelRect.y + 14
+        );
+
+        drawCanvasButton("-", soundVolumeDownRect.x, soundVolumeDownRect.y, soundVolumeDownRect.w, soundVolumeDownRect.h, "#315a8a");
+
+        ctx.fillStyle = "#182337";
+        ctx.fillRect(soundVolumeBarRect.x, soundVolumeBarRect.y, soundVolumeBarRect.w, soundVolumeBarRect.h);
+        ctx.strokeStyle = "#64748b";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(soundVolumeBarRect.x, soundVolumeBarRect.y, soundVolumeBarRect.w, soundVolumeBarRect.h);
+
+        const filledW = Math.round(displayVolume * (soundVolumeBarRect.w - 4));
+        if (filledW > 0) {
+            ctx.fillStyle = "#00c853";
+            ctx.fillRect(soundVolumeBarRect.x + 2, soundVolumeBarRect.y + 2, filledW, soundVolumeBarRect.h - 4);
+        }
+
+        const thumbX = soundVolumeBarRect.x + Math.round(displayVolume * (soundVolumeBarRect.w - 4));
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(thumbX, soundVolumeBarRect.y - 1, 4, soundVolumeBarRect.h + 2);
+
+        drawCanvasButton("+", soundVolumeUpRect.x, soundVolumeUpRect.y, soundVolumeUpRect.w, soundVolumeUpRect.h, "#315a8a");
+        drawCanvasButton(
+            !audible ? "🔊 TON AN (M)" : "🔇 MUTE (M)",
+            soundMuteButtonRect.x,
+            soundMuteButtonRect.y,
+            soundMuteButtonRect.w,
+            soundMuteButtonRect.h,
+            !audible ? "#167c5a" : "#8a3147"
+        );
+    }
+
+    ctx.restore();
+}
 
 function drawPauseButton() {
     if (gameState !== "playing") return;
@@ -1451,6 +1706,7 @@ function draw() {
 
     if (gameState === "menu") {
         drawMenu();
+        drawSoundControl();
         return;
     }
 
@@ -1556,8 +1812,9 @@ function draw() {
         ctx.restore();
     }
 
-    // Zuletzt zeichnen, damit der Button auch während der Pause sichtbar bleibt.
+    // Zuletzt zeichnen, damit die Buttons auch während der Pause sichtbar bleiben.
     drawPauseButton();
+    drawSoundControl();
 }
 
 function tick() {
@@ -1676,7 +1933,7 @@ function setTouchMode(enabled) {
 // pointerdown does not count, so retry on pointerup and unlock the sound
 // effects once by playing them muted.
 function unlockAudio() {
-    if (gameState === "playing" && !isPaused && bgMusic.paused) {
+    if (gameState === "playing" && !isPaused && isSoundAudible() && bgMusic.paused) {
         bgMusic.play().catch(() => {});
     }
     if (audioUnlocked) {
@@ -1688,10 +1945,10 @@ function unlockAudio() {
         audio.play()
             .then(() => {
                 audio.pause();
-                audio.muted = false;
+                audio.muted = !isSoundAudible();
             })
             .catch(() => {
-                audio.muted = false;
+                audio.muted = !isSoundAudible();
             });
     }
 }
@@ -1699,7 +1956,38 @@ function unlockAudio() {
 document.addEventListener("keydown", (event) => {
     if (event.code === "Escape") {
         event.preventDefault();
-        if (!event.repeat) handleAction(event.code);
+        if (!event.repeat) {
+            if (soundMenuOpen && gameState !== "playing") {
+                soundMenuOpen = false;
+            } else {
+                handleAction(event.code);
+            }
+        }
+        return;
+    }
+    if (event.code === "KeyM") {
+        event.preventDefault();
+        if (!event.repeat) toggleMute();
+        return;
+    }
+    if (event.code === "Minus" || event.code === "NumpadSubtract" || event.key === "-") {
+        event.preventDefault();
+        changeSoundVolume(-0.1);
+        return;
+    }
+    if (event.code === "Equal" || event.code === "NumpadAdd" || event.code === "BracketRight" || event.key === "+") {
+        event.preventDefault();
+        changeSoundVolume(0.1);
+        return;
+    }
+    if (soundMenuOpen && event.code === "ArrowDown") {
+        event.preventDefault();
+        changeSoundVolume(-0.1);
+        return;
+    }
+    if (soundMenuOpen && event.code === "ArrowUp") {
+        event.preventDefault();
+        changeSoundVolume(0.1);
         return;
     }
     keys[event.code] = true;
@@ -1736,12 +2024,81 @@ for (const button of document.querySelectorAll("#controls button")) {
     button.addEventListener("lostpointercapture", release);
 }
 
+function getCanvasPoint(event) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+        x: (event.clientX - rect.left) * (canvas.width / rect.width),
+        y: (event.clientY - rect.top) * (canvas.height / rect.height)
+    };
+}
+
+function pointInRect(x, y, rect) {
+    return x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
+}
+
+canvas.addEventListener("pointerdown", (event) => {
+    if (!soundMenuOpen) return;
+    const { x, y } = getCanvasPoint(event);
+    if (pointInRect(x, y, soundVolumeBarRect)) {
+        event.preventDefault();
+        draggingSoundVolume = true;
+        setSoundVolumeFromRatio((x - soundVolumeBarRect.x) / soundVolumeBarRect.w);
+    }
+});
+
+canvas.addEventListener("pointermove", (event) => {
+    if (!draggingSoundVolume) return;
+    const { x } = getCanvasPoint(event);
+    setSoundVolumeFromRatio((x - soundVolumeBarRect.x) / soundVolumeBarRect.w);
+});
+
+canvas.addEventListener("pointercancel", () => {
+    draggingSoundVolume = false;
+});
+
+window.addEventListener("pointerup", () => {
+    draggingSoundVolume = false;
+});
+
+window.addEventListener("pointercancel", () => {
+    draggingSoundVolume = false;
+});
+
 canvas.addEventListener("pointerup", (event) => {
     // CSS-skaliertes Canvas in seine internen Spielkoordinaten umrechnen.
-    const rect = canvas.getBoundingClientRect();
-    const x = (event.clientX - rect.left) * (canvas.width / rect.width);
-    const y = (event.clientY - rect.top) * (canvas.height / rect.height);
+    const { x, y } = getCanvasPoint(event);
     const b = pauseButtonRect;
+
+    if (draggingSoundVolume) {
+        event.preventDefault();
+        setSoundVolumeFromRatio((x - soundVolumeBarRect.x) / soundVolumeBarRect.w);
+        draggingSoundVolume = false;
+        return;
+    }
+
+    if (pointInRect(x, y, soundButtonRect)) {
+        event.preventDefault();
+        soundMenuOpen = !soundMenuOpen;
+        return;
+    }
+
+    if (soundMenuOpen && pointInRect(x, y, soundPanelRect)) {
+        event.preventDefault();
+        if (pointInRect(x, y, soundMuteButtonRect)) {
+            toggleMute();
+        } else if (pointInRect(x, y, soundVolumeDownRect)) {
+            changeSoundVolume(-0.1);
+        } else if (pointInRect(x, y, soundVolumeUpRect)) {
+            changeSoundVolume(0.1);
+        } else if (pointInRect(x, y, soundVolumeBarRect)) {
+            setSoundVolumeFromRatio((x - soundVolumeBarRect.x) / soundVolumeBarRect.w);
+        }
+        return;
+    }
+
+    if (soundMenuOpen) {
+        soundMenuOpen = false;
+    }
 
     if (gameState === "playing" && shopOpen) {
         event.preventDefault();

@@ -149,15 +149,110 @@
         return nextEnemy;
     }
 
+    function clampSoundVolume(volume) {
+        if (!Number.isFinite(volume)) {
+            return 1;
+        }
+        return Math.round(Math.min(1, Math.max(0, volume)) * 100) / 100;
+    }
+
+    function createSoundState(saved) {
+        const volume = saved && saved.volume !== undefined
+            ? clampSoundVolume(Number(saved.volume))
+            : 1;
+        const muted = saved && typeof saved.muted === "boolean"
+            ? saved.muted
+            : volume === 0;
+        const savedLast = saved && saved.lastNonZeroVolume !== undefined
+            ? clampSoundVolume(Number(saved.lastNonZeroVolume))
+            : 0;
+        const lastNonZeroVolume = volume > 0
+            ? volume
+            : (savedLast > 0 ? savedLast : 1);
+
+        return { volume, muted, lastNonZeroVolume };
+    }
+
+    function setSoundVolume(state, nextVolume) {
+        const current = createSoundState(state);
+        const volume = clampSoundVolume(nextVolume);
+
+        if (volume === 0) {
+            return {
+                volume: 0,
+                muted: true,
+                lastNonZeroVolume: current.volume > 0 ? current.volume : current.lastNonZeroVolume
+            };
+        }
+
+        return {
+            volume,
+            muted: false,
+            lastNonZeroVolume: volume
+        };
+    }
+
+    function stepSoundVolume(state, delta) {
+        const current = createSoundState(state);
+        const base = current.muted && current.volume === 0 ? 0 : current.volume;
+        return setSoundVolume(current, base + delta);
+    }
+
+    function toggleSoundMute(state) {
+        const current = createSoundState(state);
+        if (current.muted || current.volume === 0) {
+            const restoredVolume = current.volume > 0
+                ? current.volume
+                : (current.lastNonZeroVolume > 0 ? current.lastNonZeroVolume : 1);
+            return {
+                volume: restoredVolume,
+                muted: false,
+                lastNonZeroVolume: restoredVolume
+            };
+        }
+
+        return {
+            volume: current.volume,
+            muted: true,
+            lastNonZeroVolume: current.volume
+        };
+    }
+
+    function getEffectiveAudioVolumes(state, baseVolumes) {
+        const current = createSoundState(state);
+        const defaults = {
+            jump: 0.15,
+            coin: 0.15,
+            music: 0.125,
+            ...(baseVolumes || {})
+        };
+        const muted = current.muted || current.volume === 0;
+        const multiplier = muted ? 0 : current.volume;
+
+        return {
+            muted,
+            multiplier,
+            jump: Number((defaults.jump * multiplier).toFixed(4)),
+            coin: Number((defaults.coin * multiplier).toFixed(4)),
+            music: Number((defaults.music * multiplier).toFixed(4))
+        };
+    }
+
     return {
+        clampSoundVolume,
         createStarterPlatform,
         createEnemyForPlatform,
+        createSoundState,
         getEnemyPatrolBounds,
+        getEffectiveAudioVolumes,
         createSolidMask,
         createSpriteMask,
         maskFeetOverPlatform,
         masksOverlap,
         rectsOverlap,
+        setSoundVolume,
+        stepSoundVolume,
+        toggleSoundMute,
         updateEnemyPatrol
     };
 }));

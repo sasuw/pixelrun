@@ -2,14 +2,20 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const {
+    clampSoundVolume,
     createStarterPlatform,
     createEnemyForPlatform,
+    createSoundState,
     createSolidMask,
     createSpriteMask,
+    getEffectiveAudioVolumes,
     getEnemyPatrolBounds,
     maskFeetOverPlatform,
     masksOverlap,
     rectsOverlap,
+    setSoundVolume,
+    stepSoundVolume,
+    toggleSoundMute,
     updateEnemyPatrol
 } = require("./game-logic.js");
 
@@ -162,4 +168,81 @@ test("maskFeetOverPlatform counts only painted pixels of the lowest row", () => 
 
 test("maskFeetOverPlatform handles an empty mask", () => {
     assert.equal(maskFeetOverPlatform(0, [], { x: 0, y: 0, w: 10, h: 10 }), false);
+});
+
+test("createSoundState defaults to 100% volume and unmuted", () => {
+    const state = createSoundState();
+
+    assert.deepEqual(state, { volume: 1, muted: false, lastNonZeroVolume: 1 });
+    assert.deepEqual(getEffectiveAudioVolumes(state), {
+        muted: false,
+        multiplier: 1,
+        jump: 0.15,
+        coin: 0.15,
+        music: 0.125
+    });
+});
+
+test("clampSoundVolume clamps out-of-range and non-finite inputs", () => {
+    assert.equal(clampSoundVolume(NaN), 1);
+    assert.equal(clampSoundVolume(Infinity), 1);
+    assert.equal(clampSoundVolume(-0.4), 0);
+    assert.equal(clampSoundVolume(1.7), 1);
+    assert.equal(clampSoundVolume(0.345), 0.35);
+});
+
+test("toggleSoundMute sets effective volumes to 0 and restores previous volume on unmute", () => {
+    const custom = setSoundVolume(createSoundState(), 0.4);
+    const muted = toggleSoundMute(custom);
+
+    assert.deepEqual(muted, { volume: 0.4, muted: true, lastNonZeroVolume: 0.4 });
+    assert.deepEqual(getEffectiveAudioVolumes(muted), {
+        muted: true,
+        multiplier: 0,
+        jump: 0,
+        coin: 0,
+        music: 0
+    });
+
+    const unmuted = toggleSoundMute(muted);
+    assert.deepEqual(unmuted, { volume: 0.4, muted: false, lastNonZeroVolume: 0.4 });
+    assert.deepEqual(getEffectiveAudioVolumes(unmuted), {
+        muted: false,
+        multiplier: 0.4,
+        jump: 0.06,
+        coin: 0.06,
+        music: 0.05
+    });
+});
+
+test("stepSoundVolume clamps, auto-mutes at 0, and unmutes when raised", () => {
+    let state = setSoundVolume(createSoundState(), 0.2);
+
+    state = stepSoundVolume(state, -0.1);
+    assert.deepEqual(state, { volume: 0.1, muted: false, lastNonZeroVolume: 0.1 });
+
+    state = stepSoundVolume(state, -0.2);
+    assert.deepEqual(state, { volume: 0, muted: true, lastNonZeroVolume: 0.1 });
+
+    // Unmuting from 0 restores lastNonZeroVolume.
+    const restored = toggleSoundMute(state);
+    assert.deepEqual(restored, { volume: 0.1, muted: false, lastNonZeroVolume: 0.1 });
+
+    // Stepping up from muted state unmutes and advances from current volume.
+    const steppedUpFromZero = stepSoundVolume(state, 0.2);
+    assert.deepEqual(steppedUpFromZero, { volume: 0.2, muted: false, lastNonZeroVolume: 0.2 });
+
+    const mutedMid = toggleSoundMute(setSoundVolume(createSoundState(), 0.5));
+    assert.deepEqual(stepSoundVolume(mutedMid, 0.1), {
+        volume: 0.6,
+        muted: false,
+        lastNonZeroVolume: 0.6
+    });
+
+    // Upper clamp at 1.
+    assert.deepEqual(stepSoundVolume(createSoundState(), 0.5), {
+        volume: 1,
+        muted: false,
+        lastNonZeroVolume: 1
+    });
 });
