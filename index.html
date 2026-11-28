@@ -625,13 +625,16 @@ const enemySpriteLayers = [
     { color: "#171523", rects: [[4, 7, 2, 1]] }
 ];
 const winterEnemySpriteLayers = [
-    { color: "#76502f", rects: [[1, 5, 8, 4], [2, 3, 6, 5]] },
-    { color: "#9b6b3d", rects: [[3, 4, 4, 3]] },
-    { color: "#f4dfbd", rects: [[5, 6, 4, 3]] },
-    { color: "#fff4df", rects: [[7, 6, 2, 2]] },
+    { color: "#45251f", rects: [[1, 5, 8, 4], [2, 3, 6, 5], [2, 2, 2, 2], [6, 2, 2, 2]] },
+    { color: "#a9382c", rects: [[2, 4, 6, 3]] },
+    { color: "#d34a35", rects: [[3, 4, 4, 2]] },
+    { color: "#f1d8b7", rects: [[5, 6, 4, 3]] },
+    { color: "#fff0d8", rects: [[7, 6, 2, 2]] },
+    { color: "#ffffff", rects: [[1, 3, 3, 1], [6, 3, 3, 1], [3, 7, 2, 1]] },
     { color: "#d92738", rects: [[9, 7, 2, 2]] },
+    { color: "#f4c542", rects: [[10, 7, 1, 1]] },
     { color: "#231a14", rects: [[6, 5, 1, 1]] },
-    { color: "#5a3925", rects: [[2, 2, 1, 3], [1, 1, 3, 1], [3, 2, 2, 1], [7, 2, 1, 3], [7, 1, 3, 1], [6, 2, 2, 1]] }
+    { color: "#5a3925", rects: [[2, 2, 1, 2], [1, 1, 3, 1], [7, 2, 1, 2], [7, 1, 3, 1]] }
 ];
 
 function createEnemyCollisionMask(layers) {
@@ -1616,72 +1619,42 @@ function drawPauseButton() {
 function drawJungleBackground() {
     if (winterMode) {
         const winterSky = ctx.createLinearGradient(0, 0, 0, canvas.height);
-        winterSky.addColorStop(0, "#4b7897");
-        winterSky.addColorStop(0.62, "#719bb4");
-        winterSky.addColorStop(1, "#46677f");
+        winterSky.addColorStop(0, "#8ec9e8");
+        winterSky.addColorStop(0.62, "#d9f2ff");
+        winterSky.addColorStop(1, "#a8d5e8");
         ctx.fillStyle = winterSky;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.fillStyle = "#d5e5ed";
+        ctx.fillStyle = "#f7fdff";
         ctx.beginPath();
         ctx.moveTo(0, 190);
-        ctx.lineTo(76, 168);
-        ctx.lineTo(132, 132);
-        ctx.lineTo(154, 150);
-        ctx.lineTo(211, 102);
-        ctx.lineTo(241, 121);
-        ctx.lineTo(283, 86);
-        ctx.lineTo(310, 104);
-        ctx.lineTo(357, 151);
-        ctx.lineTo(396, 117);
-        ctx.lineTo(423, 136);
-        ctx.lineTo(461, 95);
-        ctx.lineTo(486, 113);
-        ctx.lineTo(528, 143);
-        ctx.lineTo(563, 123);
-        ctx.lineTo(590, 153);
+        ctx.lineTo(110, 82);
+        ctx.lineTo(220, 190);
+        ctx.lineTo(330, 65);
+        ctx.lineTo(490, 190);
+        ctx.lineTo(580, 100);
         ctx.lineTo(640, 165);
         ctx.lineTo(640, 360);
         ctx.lineTo(0, 360);
         ctx.fill();
-        ctx.fillStyle = "#4b7897";
+        ctx.fillStyle = "#8ec9e8";
         ctx.beginPath();
         ctx.moveTo(0, 191);
-        ctx.lineTo(76, 171);
-        ctx.lineTo(132, 135);
-        ctx.lineTo(154, 153);
-        ctx.lineTo(211, 105);
-        ctx.lineTo(241, 124);
-        ctx.lineTo(283, 89);
-        ctx.lineTo(310, 107);
-        ctx.lineTo(357, 154);
-        ctx.lineTo(396, 120);
-        ctx.lineTo(423, 139);
-        ctx.lineTo(461, 98);
-        ctx.lineTo(486, 116);
-        ctx.lineTo(528, 146);
-        ctx.lineTo(563, 126);
-        ctx.lineTo(590, 156);
+        ctx.lineTo(110, 85);
+        ctx.lineTo(220, 193);
+        ctx.lineTo(330, 68);
+        ctx.lineTo(490, 193);
+        ctx.lineTo(580, 103);
         ctx.lineTo(640, 168);
         ctx.lineTo(640, 185);
-        ctx.lineTo(590, 171);
-        ctx.lineTo(563, 143);
-        ctx.lineTo(528, 162);
-        ctx.lineTo(486, 133);
-        ctx.lineTo(461, 115);
-        ctx.lineTo(423, 155);
-        ctx.lineTo(396, 136);
-        ctx.lineTo(357, 170);
-        ctx.lineTo(310, 123);
-        ctx.lineTo(283, 106);
-        ctx.lineTo(241, 140);
-        ctx.lineTo(211, 121);
-        ctx.lineTo(154, 168);
-        ctx.lineTo(132, 151);
-        ctx.lineTo(76, 184);
+        ctx.lineTo(580, 115);
+        ctx.lineTo(490, 208);
+        ctx.lineTo(330, 83);
+        ctx.lineTo(220, 208);
+        ctx.lineTo(110, 100);
         ctx.lineTo(0, 205);
         ctx.closePath();
         ctx.fill();
-        ctx.fillStyle = "#719bb4";
+        ctx.fillStyle = "#e8f8ff";
         ctx.fillRect(0, canvas.height - 44, canvas.width, 44);
         const snowTime = Date.now();
         for (let i = 0; i < 12; i++) {
@@ -1821,12 +1794,10 @@ function draw() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     drawJungleBackground();
 
-    if (!winterMode) {
-        for (const column of rockWall) {
-            for (let y = 0; y < column.col.length; y++) {
-                ctx.fillStyle = column.col[y];
-                ctx.fillRect(column.xIndex * rockBlockSize - cameraX, y * rockBlockSize, rockBlockSize, rockBlockSize);
-            }
+    for (const column of rockWall) {
+        for (let y = 0; y < column.col.length; y++) {
+            ctx.fillStyle = column.col[y];
+            ctx.fillRect(column.xIndex * rockBlockSize - cameraX, y * rockBlockSize, rockBlockSize, rockBlockSize);
         }
     }
 
@@ -1840,12 +1811,17 @@ function draw() {
         const screenX = Math.round(platform.x - cameraX);
         const topY = Math.round(platform.y);
         if (winterMode) {
-            ctx.fillStyle = "#536b82";
+            ctx.fillStyle = "#739bb2";
             ctx.fillRect(screenX, topY + 5, platform.w, platform.h);
-            ctx.fillStyle = "#c5d9e8";
+            ctx.fillStyle = "#f4fbff";
             ctx.fillRect(screenX, topY, platform.w, 5);
-            ctx.fillStyle = "#9fb9cc";
-            ctx.fillRect(screenX + 4, topY, Math.max(0, platform.w - 8), 2);
+            ctx.fillStyle = "#b8dceb";
+            ctx.fillRect(screenX + 3, topY, Math.max(0, platform.w - 6), 2);
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(screenX, topY, Math.min(4, platform.w), 2);
+            ctx.fillRect(screenX + platform.w - Math.min(4, platform.w), topY, Math.min(4, platform.w), 2);
+            ctx.fillStyle = "#d3edf7";
+            ctx.fillRect(screenX + 2, topY + 5, Math.max(0, platform.w - 4), 1);
         } else if (platformTexture.complete && platformTexture.naturalWidth > 0) {
             // Tile the crisp pixel-art grass-and-stone texture without smoothing.
             // The texture starts with a transparent row, so the offset puts its
@@ -1865,7 +1841,22 @@ function draw() {
     }
 
     for (const coin of coins) {
-        if (coinTexture.complete && coinTexture.naturalWidth > 0) {
+        if (winterMode) {
+            const cookieX = Math.round(coin.x - cameraX - 1);
+            const cookieY = Math.round(coin.y - 2);
+            ctx.fillStyle = "#9b5428";
+            ctx.fillRect(cookieX + 2, cookieY, 5, 1);
+            ctx.fillRect(cookieX + 1, cookieY + 1, 7, 5);
+            ctx.fillRect(cookieX + 2, cookieY + 6, 5, 1);
+            ctx.fillStyle = "#e7b765";
+            ctx.fillRect(cookieX + 2, cookieY + 1, 5, 1);
+            ctx.fillRect(cookieX + 1, cookieY + 2, 7, 3);
+            ctx.fillRect(cookieX + 2, cookieY + 5, 5, 1);
+            ctx.fillStyle = "#75401f";
+            ctx.fillRect(cookieX + 3, cookieY + 2, 1, 1);
+            ctx.fillRect(cookieX + 6, cookieY + 3, 1, 1);
+            ctx.fillRect(cookieX + 4, cookieY + 5, 1, 1);
+        } else if (coinTexture.complete && coinTexture.naturalWidth > 0) {
             ctx.drawImage(coinTexture, coin.x - cameraX - 2, coin.y - 3, 10, 11);
         } else {
             ctx.fillStyle = "#FFD700";
